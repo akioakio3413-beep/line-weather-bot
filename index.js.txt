@@ -1,0 +1,73 @@
+
+
+
+import express from "express";
+import { Client, middleware } from "@line/bot-sdk";
+import fetch from "node-fetch";
+
+const config = {
+  channelAccessToken: process.env.CHANNEL_ACCESS_TOKEN,
+  channelSecret: process.env.CHANNEL_SECRET
+};
+
+const client = new Client(config);
+const app = express();
+
+async function getWeather(city) {
+  const apiKey = process.env.WEATHER_API_KEY;
+  const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)},JP&appid=${apiKey}&lang=ja&units=metric`;
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (data.cod !== 200) {
+    return "その場所の天気が見つかりませんでした。";
+  }
+
+  return `
+【${data.name} の天気】
+天気：${data.weather[0].description}
+気温：${data.main.temp}℃
+湿度：${data.main.humidity}%
+風速：${data.wind.speed}m/s
+  `;
+}
+
+app.post("/webhook", middleware(config), async (req, res) => {
+  const results = await Promise.all(req.body.events.map(handleEvent));
+  res.json(results);
+});
+
+async function handleEvent(event) {
+  if (event.type !== "message" || event.message.type !== "text") {
+    return null;
+  }
+
+  const text = event.message.text;
+
+  if (text.includes("天気")) {
+    const city = text.replace("の天気", "").replace("天気", "").trim();
+
+    if (!city) {
+      return client.replyMessage(event.replyToken, {
+        type: "text",
+        text: "「東京の天気」のように都市名を入れてください！"
+      });
+    }
+
+    const weather = await getWeather(city);
+
+    return client.replyMessage(event.replyToken, {
+      type: "text",
+      text: weather
+    });
+  }
+
+  return client.replyMessage(event.replyToken, {
+    type: "text",
+    text: text
+  });
+}
+
+const port = process.env.PORT || 3000;
+app.listen(port, () => console.log(`Server running on ${port}`));
